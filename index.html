@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="RTA Align">
+<meta name="theme-color" content="#0B0E11">
+<title>RTA Align — Alinhamento de PA</title>
+<style>
+  :root{
+    --bg:#0B0E11; --panel:#11161C; --panel2:#161D25; --grid:#1E2832;
+    --ink:#E7ECF0; --muted:#7E8C99; --faint:#3A4754;
+    --signal:#34E3CB;        /* curva medida */
+    --target:#F2B441;        /* curva alvo */
+    --good:#46D38A;          /* dentro da tolerância */
+    --warn:#F2B441;          /* correção moderada */
+    --hot:#FF5C5C;           /* correção grande */
+    --action:#2DD4BF;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%}
+  body{
+    background:var(--bg); color:var(--ink);
+    font-family:system-ui,-apple-system,"SF Pro Text",Segoe UI,Roboto,sans-serif;
+    -webkit-font-smoothing:antialiased;
+    padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    overflow:hidden;
+  }
+  .mono{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
+  .wrap{display:flex;flex-direction:column;height:100%;gap:8px;padding:10px}
+
+  /* Header */
+  header{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+  .brand{display:flex;align-items:baseline;gap:9px}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--faint);transform:translateY(-1px);transition:.25s}
+  .dot.live{background:var(--signal);box-shadow:0 0 10px var(--signal)}
+  .title{font-weight:700;letter-spacing:.04em;font-size:15px}
+  .sub{color:var(--muted);font-size:11px;letter-spacing:.08em;text-transform:uppercase}
+  .lvl{text-align:right;line-height:1.05}
+  .lvl b{font-size:20px;letter-spacing:-.02em}
+  .lvl span{display:block;color:var(--muted);font-size:9.5px;letter-spacing:.1em;text-transform:uppercase}
+
+  /* Graph */
+  .stage{position:relative;flex:1 1 auto;min-height:0;background:var(--panel);border:1px solid var(--grid);border-radius:14px;overflow:hidden}
+  canvas{display:block;width:100%;height:100%}
+  .stage .hint{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;color:var(--muted);font-size:13px;line-height:1.5}
+  .badge{position:absolute;top:8px;left:10px;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+  .legend{position:absolute;top:8px;right:10px;display:flex;gap:12px;font-size:10px;letter-spacing:.04em}
+  .legend i{display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:4px;transform:translateY(-2px)}
+
+  /* EQ suggestions */
+  .eqcard{background:var(--panel);border:1px solid var(--grid);border-radius:14px;padding:10px 12px;flex:0 0 auto}
+  .eqhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:7px}
+  .eqhead h2{margin:0;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600}
+  .pill{font-size:10.5px;color:var(--muted)}
+  .eqlist{display:flex;gap:6px;overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:2px}
+  .eqlist::-webkit-scrollbar{height:0}
+  .chip{flex:0 0 auto;min-width:58px;background:var(--panel2);border:1px solid var(--grid);border-left:3px solid var(--good);border-radius:9px;padding:6px 8px}
+  .chip .f{font-size:10px;color:var(--muted);letter-spacing:.02em}
+  .chip .d{font-size:16px;font-weight:700;letter-spacing:-.02em;margin-top:2px}
+  .chip.ok{opacity:.55}
+  .empty{color:var(--muted);font-size:12px;padding:6px 2px}
+
+  /* Controls */
+  .controls{display:flex;flex-direction:column;gap:8px;flex:0 0 auto}
+  .row{display:flex;gap:8px}
+  button{font:inherit;color:var(--ink);background:var(--panel2);border:1px solid var(--grid);border-radius:11px;padding:11px 12px;font-size:13px;font-weight:600;flex:1;letter-spacing:.01em;cursor:pointer;transition:.15s;display:flex;align-items:center;justify-content:center;gap:7px}
+  button:active{transform:scale(.985)}
+  button.primary{background:var(--action);color:#04201C;border-color:var(--action)}
+  button.on{border-color:var(--signal);color:var(--signal)}
+  button.danger{color:var(--hot)}
+  button .ic{font-size:15px;line-height:1}
+  .seg{display:flex;background:var(--panel2);border:1px solid var(--grid);border-radius:11px;padding:3px;gap:3px;flex:1}
+  .seg button{padding:7px 4px;font-size:11.5px;font-weight:600;border:none;background:transparent;border-radius:8px;color:var(--muted)}
+  .seg button.sel{background:var(--grid);color:var(--ink)}
+  label.fld{flex:1;background:var(--panel2);border:1px solid var(--grid);border-radius:11px;padding:7px 10px;display:flex;flex-direction:column;gap:3px}
+  label.fld span{font-size:9.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+  input[type=range]{width:100%;accent-color:var(--action);margin:0}
+  .fldval{font-size:12px}
+
+  .info{font-size:10.5px;color:var(--muted);line-height:1.5;background:var(--panel);border:1px solid var(--grid);border-radius:11px;padding:9px 11px;flex:0 0 auto}
+  .info b{color:var(--ink);font-weight:600}
+  details summary{cursor:pointer;color:var(--muted);font-size:11px;list-style:none}
+  details summary::-webkit-details-marker{display:none}
+  details[open] summary{margin-bottom:6px;color:var(--ink)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="brand">
+      <div class="dot" id="dot"></div>
+      <div>
+        <div class="title">RTA ALIGN</div>
+        <div class="sub">1/3 oitava · 31 bandas</div>
+      </div>
+    </div>
+    <div class="lvl">
+      <b class="mono" id="spl">—</b>
+      <span id="spllbl">nível (não calibr.)</span>
+    </div>
+  </header>
+
+  <div class="stage">
+    <span class="badge">ESPECTRO</span>
+    <div class="legend mono">
+      <span><i style="background:var(--signal)"></i>medido</span>
+      <span><i style="background:var(--target)"></i>alvo</span>
+    </div>
+    <canvas id="cv"></canvas>
+    <div class="hint" id="hint">Toque em <b>&nbsp;Iniciar&nbsp;</b> e libere o acesso ao microfone.<br>Posicione o celular no ponto de escuta, estável.</div>
+  </div>
+
+  <div class="eqcard">
+    <div class="eqhead">
+      <h2>Correção no EQ gráfico</h2>
+      <span class="pill mono" id="eqpill">aguardando</span>
+    </div>
+    <div class="eqlist" id="eqlist">
+      <div class="empty">As bandas que precisam de ajuste aparecem aqui — valor = quanto mover o fader (dB).</div>
+    </div>
+  </div>
+
+  <div class="controls">
+    <div class="row">
+      <button class="primary" id="btnMic"><span class="ic">●</span><span id="micTxt">Iniciar</span></button>
+      <button id="btnPink"><span class="ic">≈</span>Ruído rosa</button>
+    </div>
+
+    <div class="row">
+      <div class="seg" id="segTarget">
+        <button data-t="flat" class="sel">Plano</button>
+        <button data-t="pa">PA música</button>
+        <button data-t="speech">Voz</button>
+        <button data-t="ref">Referência</button>
+      </div>
+    </div>
+
+    <div class="row">
+      <label class="fld">
+        <span>Média (suavização)</span>
+        <input type="range" id="avg" min="1" max="100" value="30">
+      </label>
+      <label class="fld">
+        <span>Tolerância <em class="mono fldval" id="tolv">±3 dB</em></span>
+        <input type="range" id="tol" min="1" max="6" step="0.5" value="3">
+      </label>
+    </div>
+
+    <div class="row">
+      <button id="btnHold"><span class="ic">⟂</span>Peak hold</button>
+      <button id="btnAcc"><span class="ic">＋</span>Acumular ponto <em class="mono" id="accn" style="color:var(--muted)">(0)</em></button>
+      <button id="btnReset" class="danger"><span class="ic">↺</span>Zerar</button>
+    </div>
+
+    <details class="info">
+      <summary>Como usar e limites de precisão</summary>
+      <b>Fluxo de alinhamento:</b> toque em Iniciar, ligue o <b>Ruído rosa</b> (saída do fone → entrada da PA) ou use música conhecida. Deixe a média estabilizar, escolha o alvo e leia os ajustes sugeridos. O valor de cada banda é <b>quanto mover o fader do seu EQ gráfico</b> (31 bandas casam 1:1). Acumule vários pontos de escuta para média espacial.<br><br>
+      <b>Limites honestos:</b> o microfone do iPhone <b>não é calibrado</b> (sem curva de referência, grave limitado, possível AGC). Isto é um guia de <b>resposta tonal</b>, não uma medição de laboratório. Não faz <b>fase nem alinhamento de tempo</b> (canal único). Use tripé/posição fixa, e confirme o nível absoluto com um decibelímetro se precisar de SPL real.
+    </details>
+  </div>
+</div>
+
+<script>
+(()=>{
+"use strict";
+// ---- ISO 1/3-octave centers (20 Hz .. 20 kHz) = 31 bandas (casa com EQ gráfico) ----
+const FC=[20,25,31.5,40,50,63,80,100,125,160,200,250,315,400,500,630,800,1000,
+         1250,1600,2000,2500,3150,4000,5000,6300,8000,10000,12500,16000,20000];
+const N=FC.length;
+const fLabel=f=> f>=1000? (f%1000===0? (f/1000)+'k' : (f/1000).toFixed(f<10000?'1':'0')+'k') : (f<100? f : Math.round(f));
+
+let ctx,analyser,micStream,srcNode,freqData,timeData,raf;
+let running=false, holdOn=false, pink=null, pinkOn=false;
+let target='flat';
+let avgDb=new Float32Array(N).fill(-90);
+let peakDb=new Float32Array(N).fill(-120);
+let refCurve=null;             // capturada como "referência"
+let spatialSum=new Float32Array(N), spatialCnt=0;
+let alpha=0.18, tol=3;
+
+const cv=document.getElementById('cv'), g=cv.getContext('2d');
+const $=id=>document.getElementById(id);
+
+// ---------- Audio ----------
+async function startMic(){
+  try{
+    ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();
+    await ctx.resume();
+    micStream=await navigator.mediaDevices.getUserMedia({audio:{
+      echoCancellation:false, noiseSuppression:false, autoGainControl:false
+    }});
+    srcNode=ctx.createMediaStreamSource(micStream);
+    analyser=ctx.createAnalyser();
+    analyser.fftSize=16384;
+    analyser.smoothingTimeConstant=0;
+    analyser.minDecibels=-100; analyser.maxDecibels=-10;
+    srcNode.connect(analyser);
+    freqData=new Float32Array(analyser.frequencyBinCount);
+    timeData=new Float32Array(analyser.fftSize);
+    running=true;
+    $('hint').style.display='none';
+    $('dot').classList.add('live');
+    $('micTxt').textContent='Parar'; $('btnMic').querySelector('.ic').textContent='■';
+    loop();
+  }catch(e){
+    $('hint').innerHTML='Não consegui acessar o microfone.<br><span class="mono" style="font-size:11px">'+(e.name||e.message)+'</span><br><br>No iPhone, abra por <b>https</b> e permita o microfone nos ajustes do Safari.';
+    $('hint').style.display='flex';
+  }
+}
+function stopMic(){
+  running=false; if(raf)cancelAnimationFrame(raf);
+  if(micStream)micStream.getTracks().forEach(t=>t.stop());
+  $('dot').classList.remove('live');
+  $('micTxt').textContent='Iniciar'; $('btnMic').querySelector('.ic').textContent='●';
+  $('spl').textContent='—';
+}
+
+function makePink(){
+  const len=ctx.sampleRate*6, buf=ctx.createBuffer(1,len,ctx.sampleRate), d=buf.getChannelData(0);
+  let b0=0,b1=0,b2=0,b3=0,b4=0,b5=0,b6=0;
+  for(let i=0;i<len;i++){
+    const w=Math.random()*2-1;
+    b0=0.99886*b0+w*0.0555179; b1=0.99332*b1+w*0.0750759; b2=0.96900*b2+w*0.1538520;
+    b3=0.86650*b3+w*0.3104856; b4=0.55000*b4+w*0.5329522; b5=-0.7616*b5-w*0.0168980;
+    d[i]=(b0+b1+b2+b3+b4+b5+b6+w*0.5362)*0.11; b6=w*0.115926;
+  }
+  return buf;
+}
+function togglePink(){
+  if(!ctx){ctx=new (window.AudioContext||window.webkitAudioContext)();}
+  ctx.resume();
+  if(pinkOn){ pink.src.stop(); pinkOn=false; $('btnPink').classList.remove('on'); return; }
+  const src=ctx.createBufferSource(); src.buffer=makePink(); src.loop=true;
+  const gain=ctx.createGain(); gain.gain.value=0.6;
+  src.connect(gain).connect(ctx.destination); src.start();
+  pink={src,gain}; pinkOn=true; $('btnPink').classList.add('on');
+}
+
+// ---------- Analysis ----------
+function bandsFromFFT(){
+  const sr=ctx.sampleRate, nfft=analyser.fftSize, binHz=sr/nfft;
+  analyser.getFloatFrequencyData(freqData);
+  const out=new Float32Array(N);
+  for(let i=0;i<N;i++){
+    const lo=FC[i]/Math.pow(2,1/6), hi=FC[i]*Math.pow(2,1/6);
+    let b0=Math.max(1,Math.floor(lo/binHz)), b1=Math.min(freqData.length-1,Math.ceil(hi/binHz));
+    if(b1<b0)b1=b0;
+    let p=0,c=0;
+    for(let b=b0;b<=b1;b++){ const v=freqData[b]; if(v>-Infinity){p+=Math.pow(10,v/10);c++;} }
+    out[i]= c? 10*Math.log10(p) : -120;
+  }
+  return out;
+}
+function rmsDb(){
+  analyser.getFloatTimeDomainData(timeData);
+  let s=0; for(let i=0;i<timeData.length;i++)s+=timeData[i]*timeData[i];
+  const r=Math.sqrt(s/timeData.length);
+  return r>0? 20*Math.log10(r) : -120;
+}
+
+// alvos relativos ao próprio meio (250 Hz..4 kHz). delta = alvo - medido_normalizado
+function targetRel(i){
+  const f=FC[i];
+  if(target==='flat')return 0;
+  if(target==='ref'&&refCurve){ // tratado fora
+    return 0;
+  }
+  if(target==='pa'){            // leve realce de grave + queda suave de agudo (~ -1 dB/oitava acima de 1k)
+    if(f<80)return +2.5; if(f<160)return +1.5;
+    if(f<=1000)return 0;
+    return -Math.min(8, Math.log2(f/1000)*2.2);
+  }
+  if(target==='speech'){        // foco em inteligibilidade
+    if(f<100)return -8; if(f<200)return -3;
+    if(f>=1000&&f<=4000)return +2;
+    if(f>6300)return -3;
+    return 0;
+  }
+  return 0;
+}
+
+function computeEQ(){
+  // normaliza pela média 250 Hz..4 kHz
+  let ref=0,rc=0;
+  for(let i=0;i<N;i++){ if(FC[i]>=250&&FC[i]<=4000){ref+=avgDb[i];rc++;} }
+  ref=rc? ref/rc : -60;
+  const meas=new Float32Array(N), tgt=new Float32Array(N), delta=new Float32Array(N);
+  // alvo "referência": curva capturada, também normalizada
+  let refRef=0;
+  if(target==='ref'&&refCurve){
+    let s=0,c=0; for(let i=0;i<N;i++){ if(FC[i]>=250&&FC[i]<=4000){s+=refCurve[i];c++;} } refRef=c?s/c:-60;
+  }
+  for(let i=0;i<N;i++){
+    meas[i]=avgDb[i]-ref;
+    if(target==='ref'&&refCurve)  tgt[i]=refCurve[i]-refRef;
+    else                          tgt[i]=targetRel(i);
+    let dv=tgt[i]-meas[i];                     // quanto falta para chegar no alvo = ajuste no EQ
+    if(Math.abs(dv)<tol*0.5) dv=0;             // deadband proporcional à tolerância
+    dv=Math.max(-12,Math.min(12,dv));
+    delta[i]=Math.round(dv*2)/2;
+  }
+  return {meas,tgt,delta,ref};
+}
+
+// ---------- Render ----------
+function fit(){const r=cv.getBoundingClientRect(),dpr=Math.min(2,devicePixelRatio||1);cv.width=r.width*dpr;cv.height=r.height*dpr;g.setTransform(dpr,0,0,dpr,0,0);}
+addEventListener('resize',fit);
+
+const DB_TOP=-22, DB_BOT=-92;
+function y(db,h){return (1-(db-DB_BOT)/(DB_TOP-DB_BOT))*h;}
+
+function draw(){
+  const W=cv.clientWidth,H=cv.clientHeight,padL=4,padR=4,padT=8,padB=16;
+  const gw=W-padL-padR, gh=H-padT-padB, bw=gw/N;
+  g.clearRect(0,0,W,H);
+  // grid horizontal a cada 10 dB
+  g.font='9px ui-monospace,monospace'; g.textBaseline='middle';
+  for(let db=DB_TOP;db>=DB_BOT;db-=10){
+    const yy=padT+y(db,gh); g.strokeStyle='#1A222B'; g.lineWidth=1;
+    g.beginPath();g.moveTo(padL,yy);g.lineTo(W-padR,yy);g.stroke();
+  }
+  if(!running){return;}
+  const {tgt,delta,ref}=computeEQ();
+  // barras medidas
+  for(let i=0;i<N;i++){
+    const x=padL+i*bw, val=avgDb[i];
+    const yb=padT+y(val,gh), base=padT+gh;
+    const d=Math.abs(delta[i]);
+    let col = d<2? 'rgba(52,227,203,.85)' : d<5? 'rgba(242,180,65,.9)' : 'rgba(255,92,92,.92)';
+    g.fillStyle=col;
+    g.fillRect(x+bw*0.12, yb, bw*0.76, Math.max(0,base-yb));
+    // peak hold
+    if(holdOn){ const yp=padT+y(peakDb[i],gh); g.fillStyle='rgba(231,236,240,.7)'; g.fillRect(x+bw*0.12,yp,bw*0.76,2); }
+  }
+  // linha do alvo (em escala absoluta: ref + alvoRel)
+  g.beginPath(); g.lineWidth=2; g.strokeStyle=getCSS('--target');
+  for(let i=0;i<N;i++){ const x=padL+i*bw+bw/2, yy=padT+y(ref+tgt[i],gh); i?g.lineTo(x,yy):g.moveTo(x,yy); }
+  g.stroke();
+  // rótulos de freq (algumas)
+  g.fillStyle='#5C6B79'; g.textAlign='center'; g.font='8.5px ui-monospace,monospace';
+  const showIdx=[0,3,6,9,12,15,17,20,23,26,29];
+  showIdx.forEach(i=>{ if(i<N) g.fillText(fLabel(FC[i]), padL+i*bw+bw/2, H-6); });
+}
+function getCSS(v){return getComputedStyle(document.documentElement).getPropertyValue(v).trim();}
+
+function renderEQ(delta){
+  const list=$('eqlist'); list.innerHTML='';
+  let need=[];
+  for(let i=0;i<N;i++) if(delta[i]!==0) need.push([i,delta[i]]);
+  need.sort((a,b)=>Math.abs(b[1])-Math.abs(a[1]));
+  $('eqpill').textContent = need.length? need.length+' bandas' : 'dentro da tolerância';
+  if(!need.length){ list.innerHTML='<div class="empty">Resposta dentro de ±'+tol+' dB do alvo. Nada a corrigir. ✓</div>'; return; }
+  need.forEach(([i,d])=>{
+    const c=document.createElement('div'); c.className='chip';
+    const mag=Math.abs(d), col=mag<2?'--good':mag<5?'--warn':'--hot';
+    c.style.borderLeftColor=getCSS(col);
+    c.innerHTML='<div class="f mono">'+fLabel(FC[i])+' Hz</div><div class="d mono" style="color:'+getCSS(col)+'">'+(d>0?'+':'')+d.toFixed(1)+'</div>';
+    list.appendChild(c);
+  });
+}
+
+// ---------- Loop ----------
+function loop(){
+  if(!running)return;
+  const b=bandsFromFFT();
+  for(let i=0;i<N;i++){
+    avgDb[i]=avgDb[i]+alpha*(b[i]-avgDb[i]);
+    if(b[i]>peakDb[i])peakDb[i]=b[i];
+  }
+  $('spl').textContent=rmsDb().toFixed(1)+' dBFS';
+  const {delta}=computeEQ();
+  draw(); renderEQ(delta);
+  raf=requestAnimationFrame(loop);
+}
+
+// ---------- UI ----------
+$('btnMic').onclick=()=> running? stopMic():startMic();
+$('btnPink').onclick=togglePink;
+$('btnHold').onclick=function(){holdOn=!holdOn;this.classList.toggle('on',holdOn);if(!holdOn)peakDb.fill(-120);};
+$('btnReset').onclick=()=>{avgDb.fill(-90);peakDb.fill(-120);spatialSum=new Float32Array(N);spatialCnt=0;$('accn').textContent='(0)';};
+$('btnAcc').onclick=()=>{ if(!running)return; for(let i=0;i<N;i++)spatialSum[i]+=avgDb[i]; spatialCnt++; for(let i=0;i<N;i++)avgDb[i]=spatialSum[i]/spatialCnt; $('accn').textContent='('+spatialCnt+')'; };
+
+document.querySelectorAll('#segTarget button').forEach(btn=>{
+  btn.onclick=function(){
+    document.querySelectorAll('#segTarget button').forEach(b=>b.classList.remove('sel'));
+    this.classList.add('sel'); target=this.dataset.t;
+    if(target==='ref'){ refCurve=Float32Array.from(avgDb); } // captura instantânea
+  };
+});
+$('avg').oninput=function(){ alpha=0.4*(1-(this.value-1)/99)+0.02; }; // 1=lento(suave) .. 100=rápido
+$('avg').oninput.call($('avg'));
+$('tol').oninput=function(){ tol=parseFloat(this.value); $('tolv').textContent='±'+tol+' dB'; };
+
+fit();
+})();
+</script>
+</body>
+</html>
